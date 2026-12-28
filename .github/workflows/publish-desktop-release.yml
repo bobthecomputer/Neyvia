@@ -106,11 +106,20 @@ jobs:
               throw "Installed interface differs from the build: $file"
             }
           }
-          $built = (Get-FileHash src-tauri/target/release/neyvia-desktop.exe).Hash
-          if ($built -ne (Get-FileHash (Join-Path $dest 'neyvia-desktop.exe')).Hash) {
-            throw "Installed executable differs from the build"
-          }
-          Get-FileHash $setup[0].FullName -Algorithm SHA256 | Format-List
+          # Tauri's bundler stamps the package type in the installed copy, then restores the build.
+          # Compare every byte, including the expected NSIS marker (tauri-bundler/src/bundle.rs).
+          @'
+          const fs = require("node:fs");
+          const expected = fs.readFileSync("src-tauri/target/release/neyvia-desktop.exe");
+          const installed = fs.readFileSync(process.argv[2]);
+          const offset = expected.indexOf("__TAURI_BUNDLE_TYPE_VAR_UNK");
+          if (offset < 0) throw Error("Tauri bundle marker missing");
+          expected.write("__TAURI_BUNDLE_TYPE_VAR_NSS", offset, "ascii");
+          if (!installed.equals(expected)) throw Error("Installed executable differs from the NSIS build");
+          console.log("Verified installed NSIS executable and interface");
+          '@ | node - (Join-Path $dest 'neyvia-desktop.exe')
+          if ($LASTEXITCODE -ne 0) { throw "Windows executable comparison failed" }
+          Write-Host "Installer SHA256: $((Get-FileHash $setup[0].FullName -Algorithm SHA256).Hash)"
       - name: Hand the installer to the job that signs it
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
         with:
